@@ -7,6 +7,7 @@ import PaginationComponent from "../pagination/pagination.component";
 import { getSessionBookmarks } from "../../utils/session-bookmarks";
 import StoryTradingCard from "../cards/StoryTradingCard";
 import { IStories } from "../stories/stories.view.component";
+import { getRecentStories, removeRecentStory, IRecentStory } from "../../utils/recent-stories";
 
 const BookmarksComponent = () => {
   const navigate = useNavigate();
@@ -28,8 +29,9 @@ const BookmarksComponent = () => {
 
   const allPosts: Post[] = (data?.posts ?? []) as Post[];
 
-  const [activeTab, setActiveTab] = useState<"posts" | "generated">("posts");
+  const [activeTab, setActiveTab] = useState<"posts" | "generated" | "recent">("posts");
   const [sessionStories, setSessionStories] = useState<IStories[]>(() => getSessionBookmarks());
+  const [recentStories, setRecentStories] = useState<IRecentStory[]>(() => getRecentStories());
 
   useEffect(() => {
     const handleBookmarkChange = () => {
@@ -38,6 +40,16 @@ const BookmarksComponent = () => {
     window.addEventListener("session_bookmarks_changed", handleBookmarkChange);
     return () => {
       window.removeEventListener("session_bookmarks_changed", handleBookmarkChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleRecentChange = () => {
+      setRecentStories(getRecentStories());
+    };
+    window.addEventListener("recent_stories_changed", handleRecentChange);
+    return () => {
+      window.removeEventListener("recent_stories_changed", handleRecentChange);
     };
   }, []);
 
@@ -126,8 +138,8 @@ const BookmarksComponent = () => {
               )}
             </div>
 
-            {/* Tabs for Published vs Generated */}
-            <div className="flex gap-4 mb-8 border-b border-slate-200/50 dark:border-slate-700/50 pb-3">
+            {/* Tabs for Published vs Generated vs Recently Viewed */}
+            <div className="flex gap-4 mb-8 border-b border-slate-200/50 dark:border-slate-700/50 pb-3 flex-wrap">
               <button
                 type="button"
                 onClick={() => setActiveTab("posts")}
@@ -149,6 +161,17 @@ const BookmarksComponent = () => {
                 }`}
               >
                 Generated Drafts ({sessionStories.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("recent")}
+                className={`px-4 py-2 text-sm font-bold rounded-lg transition-all duration-200 cursor-pointer ${
+                  activeTab === "recent"
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                Recently Viewed ({recentStories.length})
               </button>
             </div>
 
@@ -180,7 +203,7 @@ const BookmarksComponent = () => {
                     isLoading={isLoading}
                   />
                 )
-              ) : (
+              ) : activeTab === "generated" ? (
                 sessionStories.length === 0 ? (
                   /* Elegant Responsive Empty State for Generated Drafts */
                   <div className="flex flex-col items-center justify-center py-24 px-4 text-center bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl backdrop-blur-md dark:bg-[#0f172a]/60 dark:border-white/5 dark:text-white">
@@ -204,6 +227,102 @@ const BookmarksComponent = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 justify-items-center">
                     {filteredSessionStories.map((story) => (
                       <StoryTradingCard key={story.uuid} story={story} />
+                    ))}
+                  </div>
+                )
+              ) : (
+                recentStories.length === 0 ? (
+                  /* Elegant Responsive Empty State for Recently Viewed */
+                  <div className="flex flex-col items-center justify-center py-24 px-4 text-center bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl backdrop-blur-md dark:bg-[#0f172a]/60 dark:border-white/5 dark:text-white">
+                    <div className="w-24 h-24 rounded-full bg-indigo-50 dark:bg-blue-500/10 flex items-center justify-center mb-8 text-indigo-500 dark:text-blue-400 border border-indigo-100/50 dark:border-blue-500/10 shadow-inner">
+                      <i className="fa-solid fa-history text-4xl"></i>
+                    </div>
+                    <h3 className="text-3xl font-black text-slate-900 mb-3 tracking-tight dark:text-gray-200">
+                      No reading history
+                    </h3>
+                    <p className="text-slate-500 max-w-sm mb-10 text-lg leading-relaxed dark:text-gray-400">
+                      You haven't read any stories recently. Start reading to see your history here!
+                    </p>
+                    <button
+                      onClick={() => navigate("/explore")}
+                      className="cursor-pointer !rounded-full bg-slate-900 hover:bg-slate-800 text-white font-bold px-10 py-4 shadow-lg shadow-slate-200 transition-all duration-300 hover:-translate-y-1 active:scale-95 dark:bg-indigo-600 dark:hover:bg-indigo-500 dark:shadow-none"
+                    >
+                      Explore Stories
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 justify-items-center">
+                    {recentStories.map((item) => (
+                      <div
+                        key={item.id}
+                        className="relative bg-white text-slate-900 border border-slate-200/60 dark:bg-slate-900/60 dark:text-white dark:border-slate-850 rounded-[2rem] p-5 w-full max-w-[360px] shadow-lg hover:shadow-2xl transition-all duration-300 flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="relative h-44 overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900 mb-4 border border-slate-200/30">
+                            {item.imageURL ? (
+                              <img
+                                src={item.imageURL}
+                                alt={item.title}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full bg-gradient-to-br from-indigo-500/25 to-purple-500/25 flex items-center justify-center">
+                                <i className="fas fa-book-open text-4xl text-indigo-400"></i>
+                              </div>
+                            )}
+                            <div className="absolute top-3 left-3 flex gap-2">
+                              <span className="px-2 py-0.5 bg-indigo-600 text-white text-[9px] font-bold uppercase tracking-wider rounded-full shadow">
+                                {item.tag}
+                              </span>
+                              {item.isDraft && (
+                                <span className="px-2 py-0.5 bg-amber-600 text-white text-[9px] font-bold uppercase tracking-wider rounded-full shadow">
+                                  Draft
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <h4 className="font-extrabold text-lg mb-2 line-clamp-2 leading-tight">
+                            {item.title}
+                          </h4>
+                        </div>
+                        
+                        <div className="mt-4 space-y-4">
+                          <div>
+                            <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold mb-1">
+                              <span>Progress</span>
+                              <span>{item.progress}%</span>
+                            </div>
+                            <div className="w-full h-2 bg-slate-100 dark:bg-slate-900 rounded-full overflow-hidden border border-slate-200 dark:border-slate-800">
+                              <div
+                                className="h-full bg-indigo-500 rounded-full transition-all duration-300"
+                                style={{ width: `${item.progress}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex gap-2 pt-2">
+                            <button
+                              onClick={() => {
+                                if (item.isDraft) {
+                                  navigate("/story-workspace");
+                                } else {
+                                  navigate(`/post/${item.id}`);
+                                }
+                              }}
+                              className="flex-1 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition-all shadow cursor-pointer text-center"
+                            >
+                              Resume
+                            </button>
+                            <button
+                              onClick={() => removeRecentStory(item.id)}
+                              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-350 rounded-xl transition-all cursor-pointer"
+                              title="Remove from history"
+                            >
+                              <i className="fas fa-trash text-xs"></i>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 )

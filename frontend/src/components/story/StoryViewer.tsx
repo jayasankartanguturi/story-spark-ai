@@ -3,13 +3,23 @@ import { Chapter } from "../../types/story.types";
 import ReadingTimeBadge from "../ReadingTimeBadge";
 import toast from "react-hot-toast";
 import { AudioPlayer } from "../AudioPlayer"; // Sahi import path
+import { addRecentStory } from "../../utils/recent-stories";
 
 interface Props {
   chapters: Chapter[];
   storyId: string;
+  title?: string;
+  imageURL?: string;
+  tag?: string;
 }
 
-const StoryViewer: React.FC<Props> = ({ chapters, storyId }) => {
+const StoryViewer: React.FC<Props> = ({
+  chapters,
+  storyId,
+  title,
+  imageURL,
+  tag,
+}) => {
   const [progress, setProgress] = useState(0);
   const [showResumeBanner, setShowResumeBanner] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -19,14 +29,24 @@ const StoryViewer: React.FC<Props> = ({ chapters, storyId }) => {
     const container = containerRef.current;
     if (!container) return;
     const savedProgress = localStorage.getItem(storageKey);
+    let progressValue = 0;
     if (savedProgress) {
-      const progressValue = Number(savedProgress);
+      progressValue = Number(savedProgress);
       setProgress(progressValue);
       if (progressValue > 0 && progressValue < 100) {
         setShowResumeBanner(true);
       }
     }
-  }, [storageKey]);
+
+    addRecentStory({
+      id: storyId,
+      title: title || "Untitled Draft",
+      imageURL: imageURL || "",
+      tag: tag || "Draft",
+      progress: progressValue,
+      isDraft: true,
+    });
+  }, [storageKey, storyId, title, imageURL, tag]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -39,6 +59,17 @@ const StoryViewer: React.FC<Props> = ({ chapters, storyId }) => {
       const rounded = Math.min(100, Math.max(0, Math.round(currentProgress)));
       setProgress(rounded);
       localStorage.setItem(storageKey, rounded.toString());
+
+      // Update recently viewed list on scroll
+      addRecentStory({
+        id: storyId,
+        title: title || "Untitled Draft",
+        imageURL: imageURL || "",
+        tag: tag || "Draft",
+        progress: rounded,
+        isDraft: true,
+      });
+
       if (rounded === 100) {
         localStorage.removeItem(storageKey);
       }
@@ -46,7 +77,7 @@ const StoryViewer: React.FC<Props> = ({ chapters, storyId }) => {
 
     container.addEventListener("scroll", handleScroll);
     return () => container.removeEventListener("scroll", handleScroll);
-  }, [storageKey]);
+  }, [storageKey, storyId, title, imageURL, tag]);
 
   const handleResume = () => {
     const container = containerRef.current;

@@ -79,6 +79,39 @@ useEffect(() => {
   autoSaveStory();
 }, [selectedStory, isLogin, selectTopics]);
 
+  const currentIndex = stories.findIndex((s) => s.uuid === selectedStory?.uuid);
+
+  const handlePrevStory = () => {
+    if (currentIndex > 0) {
+      setSelectedStory(stories[currentIndex - 1]);
+    }
+  };
+
+  const handleNextStory = () => {
+    if (currentIndex < stories.length - 1) {
+      setSelectedStory(stories[currentIndex + 1]);
+    }
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Skip if typing in an input/textarea
+      if (
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA"
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        handlePrevStory();
+      } else if (e.key === "ArrowRight") {
+        handleNextStory();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [currentIndex, stories]);
+
   const handelStorySelection = (story: IStories) => {
     setSelectedStory(story);
   };
@@ -254,6 +287,7 @@ const handleGenerateCharacterProfile = async () => {
                   stories.map((story) => (
                     <button
                       key={story.uuid}
+                      title={story.title}
                       className={`relative w-16 h-16 rounded-full border-2 ${
                         selectedStory?.uuid === story.uuid
                           ? "border-blue-500 scale-110"

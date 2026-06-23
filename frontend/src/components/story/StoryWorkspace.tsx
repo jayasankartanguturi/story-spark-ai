@@ -209,6 +209,8 @@ const StoryWorkspace = () => {
             <StoryViewer
               chapters={currentStory.chapters}
               storyId={currentStory.id}
+              title={currentStory.title}
+              tag="Draft"
             />
 
             <div className="p-6 border-t border-zinc-800">

@@ -25,6 +25,21 @@ import { useReaderPreferences } from "../reader-preferences/useReaderPreferences
 import { formatDateShort } from "../../utils/time-formate";
 import { formatReadingStats } from "../../utils/story-utils";
 import { getUserInfo, isLoggedIn } from "../../services/auth.service";
+import {
+  useSaveReadingProgressMutation,
+  useGetReadingProgressQuery,
+} from "../../redux/apis/readingProgress.api";
+import { addRecentStory } from "../../utils/recent-stories";
+
+function debounce<T extends (...args: any[]) => void>(func: T, delay: number) {
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  return (...args: Parameters<T>) => {
+    if (timeoutId) clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => {
+      func(...args);
+    }, delay);
+  };
+}
 
 import { useToggleReactionMutation } from "../../redux/apis/reaction.api";
 
@@ -91,24 +106,15 @@ const PostDetailsComponent = () => {
   });
 
   const [toggleFollow] = useToggleFollowMutation();
-  const [readingProgress, setReadingProgress] = useState(0);
-  const articleRef = useRef<HTMLDivElement>(null);
+  const [saveReadingProgress] = useSaveReadingProgressMutation();
+  const [showResumeBanner, setShowResumeBanner] = useState(false);
+  const [savedProgressPercent, setSavedProgressPercent] = useState(0);
+
+  const { data: progressData } = useGetReadingProgressQuery(id || "", {
+    skip: !id || !isLoggedIn(),
+  });
 
   const isFollowing = followData?.isFollowing ?? false;
-
-  useEffect(() => {
-  const updateProgress = () => {
-    const article = articleRef.current;
-    if (!article) return;
-    const { top, height } = article.getBoundingClientRect();
-    const windowHeight = window.innerHeight;
-    const scrolled = Math.max(0, -top);
-    const total = Math.max(1, height - windowHeight);
-    setReadingProgress(Math.min(100, (scrolled / total) * 100));
-  };
-  window.addEventListener("scroll", updateProgress, { passive: true });
-  return () => window.removeEventListener("scroll", updateProgress);
-  }, []);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState("");
@@ -127,15 +133,88 @@ const PostDetailsComponent = () => {
     skip: !id || (!showTimeline && !showComparison),
   });
   const [restoreVersion, { isLoading: isRestoring }] = useRestoreVersionMutation();
+
+  // Initialize and check saved progress from backend or local storage
+  useEffect(() => {
+    if (id) {
+      let progress = 0;
+      if (isLoggedIn() && progressData?.data) {
+        progress = progressData.data.progress || 0;
+      } else {
+        const localVal = localStorage.getItem(`post-progress-${id}`);
+        if (localVal) {
+          progress = Number(localVal);
+        }
+      }
+
+      if (progress > 5 && progress < 95) {
+        setSavedProgressPercent(progress);
+        setShowResumeBanner(true);
+      }
+    }
+  }, [id, progressData]);
+
+  // Debounced backend save
+  const saveProgressToBackend = useRef(
+    debounce(async (storyId: string, progress: number) => {
+      if (isLoggedIn()) {
+        try {
+          await saveReadingProgress({ storyId, progress, lastReadPosition: 0 }).unwrap();
+        } catch (err) {
+          console.error("Failed to save progress to backend", err);
+        }
+      }
+    }, 2500)
+  ).current;
+
+  // Unified scroll handler
   useEffect(() => {
     const handleScroll = () => {
       const el = document.documentElement;
       const total = el.scrollHeight - el.clientHeight;
-      setReadProgress(total > 0 ? (el.scrollTop / total) * 100 : 0);
+      if (total <= 0) return;
+      const progress = Math.round((el.scrollTop / total) * 100);
+      const rounded = Math.min(100, Math.max(0, progress));
+
+      setReadProgress(rounded);
+
+      if (id && post) {
+        // Save locally
+        localStorage.setItem(`post-progress-${id}`, rounded.toString());
+
+        // Update recently viewed utility
+        addRecentStory({
+          id: post._id,
+          title: post.title,
+          imageURL: post.imageURL,
+          tag: post.tag,
+          progress: rounded,
+          isDraft: false,
+        });
+
+        // Save to backend
+        saveProgressToBackend(id, rounded);
+      }
     };
+
     window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+    };
+  }, [id, post, saveProgressToBackend]);
+
+  const handleResume = () => {
+    if (savedProgressPercent > 0) {
+      const el = document.documentElement;
+      const total = el.scrollHeight - el.clientHeight;
+      const targetScroll = (savedProgressPercent / 100) * total;
+      window.scrollTo({
+        top: targetScroll,
+        behavior: "smooth",
+      });
+    }
+    setShowResumeBanner(false);
+  };
 
   const { data: storyTree } = useGetStoryTreeQuery(id || "", { skip: !id || !showTree,});
 
@@ -336,6 +415,32 @@ const PostDetailsComponent = () => {
         aria-label="Reading progress"
       />
       <div className="max-w-6xl mx-auto px-4">
+        {showResumeBanner && savedProgressPercent > 0 && (
+          <div className="sticky top-16 z-30 bg-indigo-600 border border-indigo-500 text-white rounded-2xl p-4 mt-6 mb-2 shadow-xl flex flex-col sm:flex-row justify-between items-center gap-3 animate-fade-in dark:bg-indigo-950/90 dark:border-indigo-850">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-indigo-500/30 flex items-center justify-center text-indigo-200 shrink-0">
+                <i className="fas fa-book-open"></i>
+              </div>
+              <span className="text-sm font-medium">
+                Welcome back! You read up to {savedProgressPercent}% last time. Would you like to resume from where you left off?
+              </span>
+            </div>
+            <div className="flex gap-2.5 shrink-0">
+              <button
+                onClick={handleResume}
+                className="px-4 py-2 bg-white text-indigo-600 hover:bg-indigo-50 text-sm font-bold rounded-xl transition-all shadow active:scale-95 cursor-pointer"
+              >
+                Resume Reading
+              </button>
+              <button
+                onClick={() => setShowResumeBanner(false)}
+                className="px-4 py-2 bg-indigo-700/50 hover:bg-indigo-700/80 text-indigo-150 text-sm font-bold rounded-xl transition-all cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         <div className="py-6 flex justify-between">
           <div
             onClick={() => navigate(-1)}
